@@ -8,12 +8,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.database import init_db, close_db
 
 # Import all route modules directly
-from app.api import user_routes
-from app.api import family_routes
-from app.api import family_member_routes
-from app.api import task_routes
-from app.api import reminder_routes
-from app.api import recurring_pattern_routes
 from app.api import telegram_routes
 from app.api import voice_routes
 
@@ -52,13 +46,9 @@ app.add_middleware(
     allow_credentials=False,
 )
 
-# Include all routers with /api prefix
-app.include_router(user_routes.router, prefix="/api")
-app.include_router(family_routes.router, prefix="/api")
-app.include_router(family_member_routes.router, prefix="/api")
-app.include_router(task_routes.router, prefix="/api")
-app.include_router(reminder_routes.router, prefix="/api")
-app.include_router(recurring_pattern_routes.router, prefix="/api")
+# The legacy /api/* routers (users, families, members, tasks, reminders,
+# recurring patterns) are intentionally NOT mounted: they had no auth and the
+# family-os app never calls them. Re-mount only behind auth if ever needed.
 
 # Telegram router is mounted at root (no /api prefix) — the family-os
 # frontend hardcodes the URL as ${ASSISTANT_URL}/telegram/generate-code,

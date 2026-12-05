@@ -21,6 +21,7 @@ Auth model:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 from typing import Any
 
@@ -29,6 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import Caller, require_family_user
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.services import telegram_service
@@ -67,7 +69,8 @@ router = APIRouter(prefix="/telegram", tags=["telegram"])
 
 class GenerateCodeRequest(BaseModel):
     # The frontend sends `family_id` (snake_case) — keep this name.
-    family_id: str = Field(..., min_length=8, max_length=64)
+    # Optional and only cross-checked: the family comes from the caller's JWT.
+    family_id: str | None = Field(default=None, min_length=8, max_length=64)
 
 
 class GenerateCodeResponse(BaseModel):
@@ -79,8 +82,11 @@ class GenerateCodeResponse(BaseModel):
 async def generate_code(
     body: GenerateCodeRequest,
     db: AsyncSession = Depends(get_db),
+    caller: Caller = Depends(require_family_user),
 ) -> GenerateCodeResponse:
-    """Mint a one-time code for the user to redeem in Telegram."""
+    """Mint a one-time code for the caller's family to redeem in Telegram."""
+    if body.family_id and body.family_id != caller.family_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Family mismatch")
     s = get_settings()
     if not s.telegram_bot_token or not s.openai_api_key:
         # The bot itself wouldn't be able to handle the redemption — fail
@@ -89,7 +95,7 @@ async def generate_code(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Telegram integration is not configured",
         )
-    code, ttl = await telegram_service.generate_code(db, body.family_id)
+    code, ttl = await telegram_service.generate_code(db, caller.family_id)
     return GenerateCodeResponse(code=code, expires_in_minutes=ttl)
 
 
@@ -965,7 +971,7 @@ async def admin_set_webhook(
     if not s.family_os_service_token:
         raise HTTPException(status_code=503, detail="service token not configured")
     auth = request.headers.get("Authorization", "")
-    if auth != f"Bearer {s.family_os_service_token}":
+    if not hmac.compare_digest(auth, f"Bearer {s.family_os_service_token}"):
         raise HTTPException(status_code=401, detail="bad service token")
 
     from app.services.telegram_client import set_webhook

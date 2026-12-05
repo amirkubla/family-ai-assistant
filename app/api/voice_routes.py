@@ -18,16 +18,18 @@ import json
 import logging
 import re
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from app.core.auth import require_family_user
 from app.core.config import get_settings
 from app.services.grocery_categorizer import categorize_grocery
 from app.services.intent_parser import GroceryIntent, _get_client, parse_intent
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/voice", tags=["voice"])
+# Every voice endpoint spends OpenAI credits — require a signed-in family-os user.
+router = APIRouter(prefix="/voice", tags=["voice"], dependencies=[Depends(require_family_user)])
 
 # OpenAI transcription model. gpt-4o-transcribe is markedly better at Hebrew
 # than whisper-1. The prompt biases it toward grocery vocabulary.
